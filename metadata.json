@@ -1,0 +1,6 @@
+{
+  "name": "Krillion: Christmas Edition",
+  "description": "A festive 7-question trivia game where the most niche Christmas answers launch Santa's sleigh highest into the winter sky, scored live with internet verification.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
