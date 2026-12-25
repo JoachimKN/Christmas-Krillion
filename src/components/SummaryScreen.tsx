@@ -18,7 +18,6 @@ interface SummaryScreenProps {
   isNewBest: boolean;
   onPlayAgain: () => void;
   onReturnTitle: () => void;
-  loadingFreshQuestions: boolean;
 }
 
 export function SummaryScreen({
@@ -29,7 +28,6 @@ export function SummaryScreen({
   isNewBest,
   onPlayAgain,
   onReturnTitle,
-  loadingFreshQuestions,
 }: SummaryScreenProps) {
   const [copied, setCopied] = useState(false);
 
@@ -194,11 +192,10 @@ export function SummaryScreen({
             <button
               type="button"
               onClick={onPlayAgain}
-              disabled={loadingFreshQuestions}
-              className="pixel-button inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-[#d9443a] px-6 py-2.5 font-display text-lg font-bold tracking-wide text-white transition-all hover:bg-[#e55348] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f6c86e]"
+              className="pixel-button inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-[#d9443a] px-6 py-2.5 font-display text-lg font-bold tracking-wide text-white transition-all hover:bg-[#e55348] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f6c86e]"
             >
               <RotateCcw className="h-4 w-4" />
-              <span>{loadingFreshQuestions ? 'Loading...' : 'Play Again'}</span>
+              <span>Play Again</span>
             </button>
           </div>
         </div>

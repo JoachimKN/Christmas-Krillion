@@ -17,6 +17,7 @@ import type {
   ScoreResponse,
   StoredGameStats,
 } from './types/game';
+import { createTimeoutResult, scoreAnswerLocally } from './utils/localScorer';
 import { playLaunchSound, playRaritySound, playSummaryFanfare, playTick } from './utils/sound';
 import {
   loadGameStats,
@@ -35,23 +36,18 @@ export default function App() {
   const [timeRemaining, setTimeRemaining] = useState(QUESTION_SECONDS);
   const [answer, setAnswer] = useState('');
   const [scoreResult, setScoreResult] = useState<ScoreResponse | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastGain, setLastGain] = useState<number | null>(null);
   const [lastRarity, setLastRarity] = useState<RarityKey | null>(null);
   const [boostKey, setBoostKey] = useState(0);
   const [muted, setMuted] = useState(false);
   const [isNewBest, setIsNewBest] = useState(false);
-  const [loadingFreshQuestions, setLoadingFreshQuestions] = useState(false);
 
-  // Refs for setInterval timer & fresh question deck
+  // Refs for standard setInterval timer & safe timeout access
   const timerIntervalRef = useRef<number | null>(null);
   const questionsRef = useRef<QuestionItem[]>(questions);
   const questionIndexRef = useRef<number>(questionIndex);
   const mutedRef = useRef<boolean>(muted);
   const submittingRef = useRef<boolean>(false);
-  const pendingSubmissionRef = useRef<{ answer: string; timedOut: boolean } | null>(null);
-  const prefetchedDeckRef = useRef<QuestionItem[] | null>(null);
-  const prefetchingRef = useRef<boolean>(false);
 
   useEffect(() => {
     questionsRef.current = questions;
@@ -65,31 +61,6 @@ export default function App() {
     mutedRef.current = muted;
   }, [muted]);
 
-  const prefetchFreshQuestions = useCallback(async (seenPrompts: string[]) => {
-    if (prefetchingRef.current) return;
-    prefetchingRef.current = true;
-    try {
-      const res = await fetch('/api/questions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ seen: seenPrompts }),
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as { questions?: QuestionItem[] };
-      if (Array.isArray(data.questions) && data.questions.length === TOTAL_QUESTIONS) {
-        prefetchedDeckRef.current = data.questions.map((q) => ({
-          ...q,
-          placeholder: 'Type your rarest valid answer...',
-        }));
-      }
-    } catch {
-      // Silently fall back to curated unseen question bank
-    } finally {
-      prefetchingRef.current = false;
-    }
-  }, []);
-
-  // Clear any active countdown interval immediately
   const clearTimer = useCallback(() => {
     if (timerIntervalRef.current !== null) {
       window.clearInterval(timerIntervalRef.current);
@@ -105,22 +76,8 @@ export default function App() {
     clearTimer();
     submittingRef.current = true;
 
-    const missResult: ScoreResponse = {
-      valid: false,
-      rarity: 'MISS',
-      rarityLabel: 'Miss',
-      points: 0,
-      altitudeGain: 0,
-      popularityNote: 'Time ran out before takeoff.',
-      reason: 'The 20-second sleigh bell rang before you locked in an answer.',
-      commonExample: '',
-      trillionExample: '',
-      sources: [],
-      timedOut: true,
-    };
-
+    const missResult = createTimeoutResult();
     setScoreResult(missResult);
-    setErrorMessage(null);
     setLastGain(0);
     setLastRarity('MISS');
     setBoostKey((k) => k + 1);
@@ -139,7 +96,7 @@ export default function App() {
   }, [clearTimer]);
 
   const submitAnswer = useCallback(
-    async (timedOut = false, overrideAnswer?: string) => {
+    (timedOut = false, overrideAnswer?: string) => {
       if (timedOut) {
         handleTimeout();
         return;
@@ -153,69 +110,32 @@ export default function App() {
 
       clearTimer();
       submittingRef.current = true;
-      pendingSubmissionRef.current = { answer: finalAnswer, timedOut: false };
-      setPhase('SCORING');
-      setErrorMessage(null);
-      setScoreResult(null);
 
-      try {
-        const res = await fetch('/api/score-answer', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            question: activeQuestion.prompt,
-            category: activeQuestion.category,
-            hint: activeQuestion.hint ?? '',
-            answer: finalAnswer,
-            timedOut: false,
-          }),
-        });
+      const result = scoreAnswerLocally(activeQuestion, finalAnswer);
+      const capturedTime = Math.max(0, timeRemaining);
 
-        const data = (await res.json()) as ScoreResponse & { error?: string };
-        if (!res.ok) {
-          throw new Error(data.error || 'Could not judge your answer.');
-        }
+      setScoreResult(result);
+      setLastGain(result.altitudeGain);
+      setLastRarity(result.rarity);
+      setBoostKey((k) => k + 1);
+      setTotalScore((prev) => prev + result.points);
+      setAltitude((prev) => prev + result.altitudeGain);
+      setRounds((prev) => [
+        ...prev,
+        {
+          question: activeQuestion,
+          answer: finalAnswer,
+          timeRemaining: capturedTime,
+          result,
+        },
+      ]);
 
-        const capturedTime = Math.max(0, timeRemaining);
-        setScoreResult(data);
-        setLastGain(data.altitudeGain);
-        setLastRarity(data.rarity);
-        setBoostKey((k) => k + 1);
-
-        const nextScore = totalScore + data.points;
-        const nextAltitude = altitude + data.altitudeGain;
-        setTotalScore(nextScore);
-        setAltitude(nextAltitude);
-        setRounds((prev) => [
-          ...prev,
-          {
-            question: activeQuestion,
-            answer: finalAnswer,
-            timeRemaining: capturedTime,
-            result: data,
-          },
-        ]);
-
-        setPhase('ROUND_RESULT');
-        playRaritySound(data.rarity, muted);
-      } catch (err) {
-        setErrorMessage(
-          err instanceof Error
-            ? err.message
-            : 'Unable to score your answer right now. Please try again.'
-        );
-      } finally {
-        submittingRef.current = false;
-      }
+      setPhase('ROUND_RESULT');
+      playRaritySound(result.rarity, muted);
+      submittingRef.current = false;
     },
-    [answer, altitude, clearTimer, handleTimeout, muted, questionIndex, questions, timeRemaining, totalScore]
+    [answer, clearTimer, handleTimeout, muted, questionIndex, questions, timeRemaining]
   );
-
-  const handleRetryScore = useCallback(() => {
-    const pending = pendingSubmissionRef.current;
-    if (!pending) return;
-    submitAnswer(pending.timedOut, pending.answer);
-  }, [submitAnswer]);
 
   // Standard 20-second setInterval countdown: ticks visibly every second from 20 down to 0
   useEffect(() => {
@@ -249,71 +169,36 @@ export default function App() {
     };
   }, [phase, questionIndex, clearTimer, handleTimeout]);
 
-  const startNewGame = useCallback(
-    async (preferFresh = false) => {
-      let chosen: QuestionItem[] | null = null;
+  const startNewGame = useCallback(() => {
+    clearTimer();
+    submittingRef.current = false;
 
-      if (preferFresh && prefetchedDeckRef.current) {
-        chosen = prefetchedDeckRef.current;
-        prefetchedDeckRef.current = null;
-      } else if (preferFresh) {
-        setLoadingFreshQuestions(true);
-        try {
-          const res = await fetch('/api/questions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ seen: stats.seenPrompts }),
-          });
-          if (res.ok) {
-            const data = (await res.json()) as { questions?: QuestionItem[] };
-            if (Array.isArray(data.questions) && data.questions.length === TOTAL_QUESTIONS) {
-              chosen = data.questions.map((q) => ({
-                ...q,
-                placeholder: 'Type your rarest valid answer...',
-              }));
-            }
-          }
-        } catch {
-          // Fall back to curated unseen pool below
-        } finally {
-          setLoadingFreshQuestions(false);
-        }
-      }
+    // Feature the Christmas jumper prompt on a player's very first run, then pick unseen questions each replay
+    const isFirstEver = stats.gamesPlayed === 0;
+    const chosen = selectGameQuestions(
+      stats.seenQuestionIds,
+      TOTAL_QUESTIONS,
+      isFirstEver ? 'jumper-motif' : undefined
+    );
 
-      if (!chosen) {
-        // Feature the Christmas jumper example on a player's very first run!
-        const isFirstEver = stats.gamesPlayed === 0;
-        chosen = selectGameQuestions(
-          stats.seenQuestionIds,
-          TOTAL_QUESTIONS,
-          isFirstEver ? 'jumper-motif' : undefined
-        );
-      }
+    const updatedStats = recordSeenQuestions(stats, chosen);
+    setStats(updatedStats);
 
-      const updatedStats = recordSeenQuestions(stats, chosen);
-      setStats(updatedStats);
-
-      // Immediately prepare the next replay deck in the background
-      prefetchFreshQuestions(updatedStats.seenPrompts);
-
-      setQuestions(chosen);
-      setQuestionIndex(0);
-      setRounds([]);
-      setTotalScore(0);
-      setAltitude(0);
-      setAnswer('');
-      setScoreResult(null);
-      setErrorMessage(null);
-      setLastGain(null);
-      setLastRarity(null);
-      setBoostKey(0);
-      setIsNewBest(false);
-      setTimeRemaining(QUESTION_SECONDS);
-      setPhase('PLAYING');
-      playLaunchSound(muted);
-    },
-    [muted, prefetchFreshQuestions, stats]
-  );
+    setQuestions(chosen);
+    setQuestionIndex(0);
+    setRounds([]);
+    setTotalScore(0);
+    setAltitude(0);
+    setAnswer('');
+    setScoreResult(null);
+    setLastGain(null);
+    setLastRarity(null);
+    setBoostKey(0);
+    setIsNewBest(false);
+    setTimeRemaining(QUESTION_SECONDS);
+    setPhase('PLAYING');
+    playLaunchSound(muted);
+  }, [clearTimer, muted, stats]);
 
   const handleNextQuestion = useCallback(() => {
     if (questionIndex + 1 >= TOTAL_QUESTIONS) {
@@ -328,7 +213,6 @@ export default function App() {
     setQuestionIndex((idx) => idx + 1);
     setAnswer('');
     setScoreResult(null);
-    setErrorMessage(null);
     setTimeRemaining(QUESTION_SECONDS);
     setPhase('PLAYING');
   }, [altitude, muted, questionIndex, rounds, stats.bestScore, totalScore]);
@@ -337,7 +221,7 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden">
-      {/* Persistent full-screen animated sky + user's Christmas village + Santa sleigh */}
+      {/* Persistent full-screen animated sky + embedded SVG snowy village + Santa sleigh */}
       <SantaSkyCanvas
         altitude={altitude}
         phase={phase}
@@ -346,7 +230,7 @@ export default function App() {
         boostKey={boostKey}
       />
 
-      {/* Krillion-style vertical altitude rail during play & summary (desktop only, fixed position) */}
+      {/* Krillion-style vertical altitude rail during play & summary (desktop only) */}
       {phase !== 'TITLE' && (
         <AltitudeMeter
           altitude={altitude}
@@ -361,11 +245,11 @@ export default function App() {
           stats={stats}
           muted={muted}
           onToggleMute={() => setMuted((m) => !m)}
-          onStart={() => startNewGame(false)}
+          onStart={startNewGame}
         />
       )}
 
-      {(phase === 'PLAYING' || phase === 'SCORING' || phase === 'ROUND_RESULT') && activeQuestion && (
+      {(phase === 'PLAYING' || phase === 'ROUND_RESULT') && activeQuestion && (
         <GameScreen
           phase={phase}
           questionIndex={questionIndex}
@@ -377,13 +261,14 @@ export default function App() {
           answer={answer}
           onAnswerChange={setAnswer}
           onSubmitAnswer={submitAnswer}
-          onRetryScore={handleRetryScore}
           onNextQuestion={handleNextQuestion}
           scoreResult={scoreResult}
-          errorMessage={errorMessage}
           muted={muted}
           onToggleMute={() => setMuted((m) => !m)}
-          onExitToTitle={() => setPhase('TITLE')}
+          onExitToTitle={() => {
+            clearTimer();
+            setPhase('TITLE');
+          }}
         />
       )}
 
@@ -394,9 +279,8 @@ export default function App() {
           altitude={altitude}
           stats={stats}
           isNewBest={isNewBest}
-          onPlayAgain={() => startNewGame(true)}
+          onPlayAgain={startNewGame}
           onReturnTitle={() => setPhase('TITLE')}
-          loadingFreshQuestions={loadingFreshQuestions}
         />
       )}
     </div>

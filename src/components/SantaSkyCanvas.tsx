@@ -11,8 +11,6 @@ interface SantaSkyCanvasProps {
   boostKey?: number;
 }
 
-const VILLAGE_BG_PATH = '/assets/aistudio/IMG_6852_57179458.jpeg';
-
 export function SantaSkyCanvas({
   altitude,
   phase,
@@ -151,20 +149,15 @@ export function SantaSkyCanvas({
         </svg>
       </div>
 
-      {/* User's Pixel-Art Christmas Village Background Photo */}
+      {/* Embedded pixel-art Christmas village background (inline SVG data URL in CSS) */}
       <div
-        className="absolute inset-0 transition-transform duration-[1500ms] ease-out will-change-transform"
+        className="pixel-village-bg absolute inset-0 transition-transform duration-[1500ms] ease-out will-change-transform"
         style={{
           transform: `translateY(${phase === 'TITLE' ? 0 : villageTranslateY}%)`,
         }}
-      >
-        <img
-          src={VILLAGE_BG_PATH}
-          alt="Pixel-art snowy Christmas village under a starry night sky"
-          referrerPolicy="no-referrer"
-          className="pixel-img h-full w-full object-cover object-bottom"
-        />
-      </div>
+        role="img"
+        aria-label="Pixel-art snowy Christmas village under a starry night sky"
+      />
 
       {/* Measured contrast scrim so white/cream typography always hits crisp WCAG AA contrast */}
       <div

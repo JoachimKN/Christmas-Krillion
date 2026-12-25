@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ArrowRight, ExternalLink, Loader2, RotateCcw, Send, Volume2, VolumeX } from 'lucide-react';
+import { ArrowRight, Send, Volume2, VolumeX } from 'lucide-react';
 import {
   getLandmarkForAltitude,
   MAX_SCORE,
@@ -23,10 +23,8 @@ interface GameScreenProps {
   answer: string;
   onAnswerChange: (value: string) => void;
   onSubmitAnswer: (timedOut?: boolean) => void;
-  onRetryScore: () => void;
   onNextQuestion: () => void;
   scoreResult: ScoreResponse | null;
-  errorMessage: string | null;
   muted: boolean;
   onToggleMute: () => void;
   onExitToTitle: () => void;
@@ -43,10 +41,8 @@ export function GameScreen({
   answer,
   onAnswerChange,
   onSubmitAnswer,
-  onRetryScore,
   onNextQuestion,
   scoreResult,
-  errorMessage,
   muted,
   onToggleMute,
   onExitToTitle,
@@ -190,7 +186,7 @@ export function GameScreen({
             <div
               className={`h-full ${phase === 'PLAYING' ? 'transition-[width] duration-1000 ease-linear' : 'transition-[width] duration-300 ease-out'}`}
               style={{
-                width: `${phase === 'PLAYING' ? timerPct : phase === 'SCORING' ? timerPct : 100}%`,
+                width: `${phase === 'PLAYING' ? timerPct : 100}%`,
                 backgroundColor: phase === 'ROUND_RESULT' && activeMeta ? activeMeta.barColor : timerColor,
               }}
             />
@@ -237,40 +233,6 @@ export function GameScreen({
                 Press Enter to lock in. Aim for an obscure answer you&apos;re sure is real.
               </p>
             </form>
-          )}
-
-          {/* Judging state */}
-          {phase === 'SCORING' && !errorMessage && (
-            <div className="mt-8 flex flex-col items-center justify-center py-6 text-center">
-              <Loader2 className="h-8 w-8 animate-spin text-[#f6c86e]" />
-              <p className="mt-4 text-base font-semibold text-[#fff8e7]">
-                Scoring &ldquo;{answer.trim() || 'your answer'}&rdquo;...
-              </p>
-              <p className="mt-1 text-sm text-slate-300/80">
-                Checking validity and rating how niche your pick is.
-              </p>
-            </div>
-          )}
-
-          {/* Error state if scoring API fails */}
-          {errorMessage && phase !== 'ROUND_RESULT' && (
-            <div
-              role="alert"
-              className="mt-6 rounded-xl border border-red-400/40 bg-red-950/50 p-4 text-sm text-red-100"
-            >
-              <p className="font-semibold">Couldn&apos;t score that answer yet</p>
-              <p className="mt-1 text-red-200/90">{errorMessage}</p>
-              <div className="mt-4 flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={onRetryScore}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#d9443a] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#e55348]"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  <span>Try Again</span>
-                </button>
-              </div>
-            </div>
           )}
 
           {/* Round Result Reveal (Krillion style!) */}
@@ -378,33 +340,6 @@ export function GameScreen({
                       </div>
                     </div>
                   )}
-                </div>
-              )}
-
-              {/* Grounded web citations */}
-              {scoreResult.sources.length > 0 && (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-white/10 pt-3 text-xs text-slate-300/80">
-                  <span className="text-slate-400">Web check:</span>
-                  {scoreResult.sources.slice(0, 3).map((src, i) => {
-                    let host = 'Source';
-                    try {
-                      host = new URL(src.url).hostname.replace(/^www\./, '');
-                    } catch {
-                      host = src.title || `Source ${i + 1}`;
-                    }
-                    return (
-                      <a
-                        key={src.url}
-                        href={src.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 underline decoration-white/25 underline-offset-2 transition-colors hover:text-[#fde68a] hover:decoration-[#fde68a]"
-                      >
-                        <span className="max-w-[160px] truncate">{src.title || host}</span>
-                        <ExternalLink className="h-3 w-3 shrink-0" />
-                      </a>
-                    );
-                  })}
                 </div>
               )}
 
